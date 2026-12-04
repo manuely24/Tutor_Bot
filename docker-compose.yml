@@ -1,0 +1,41 @@
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    container_name: tutorbot-n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      N8N_HOST: ${N8N_HOST:?Set N8N_HOST in .env to the Cloudflare hostname}
+      N8N_PORT: 5678
+      N8N_PROTOCOL: ${N8N_PROTOCOL:-https}
+      WEBHOOK_URL: ${WEBHOOK_URL:?Set WEBHOOK_URL in .env to your public HTTPS tunnel URL}
+      N8N_EDITOR_BASE_URL: ${WEBHOOK_URL:?Set WEBHOOK_URL in .env to your public HTTPS tunnel URL}
+      N8N_PROXY_HOPS: 1
+      N8N_CORS_ALLOW_ORIGIN: ${N8N_CORS_ALLOW_ORIGIN:-http://localhost:8080}
+      GENERIC_TIMEZONE: ${GENERIC_TIMEZONE:-America/Bogota}
+      TZ: ${GENERIC_TIMEZONE:-America/Bogota}
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    container_name: tutorbot-web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    environment:
+      PORT: 8080
+      WEB_PUBLIC_PORT: ${WEB_PORT:-8080}
+      N8N_INTERNAL_WEBHOOK_URL: http://n8n:5678/webhook/tutorbot-web
+      N8N_WEBHOOK_AUTH_TOKEN: ${N8N_WEBHOOK_AUTH_TOKEN:-}
+      TELEGRAM_ADMIN_CHAT_ID: ${TELEGRAM_ADMIN_CHAT_ID:-}
+    depends_on:
+      - n8n
+
+volumes:
+  n8n_data:
+    external: true
+    name: n8n_data

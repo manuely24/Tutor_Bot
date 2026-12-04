@@ -1,0 +1,117 @@
+{
+  "name": "Examen 1 - Reporte de Tutorías por Materia",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "ab27aafe-b440-4c54-8f76-020e95573701",
+      "name": "Ejecutar reporte manualmente",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "TU_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "TUTORIAS",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "7ef0b9e8-0e81-468f-b4f3-534ce90f1e4f",
+      "name": "Leer_TUTORIAS",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        460,
+        300
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "function normalizeText(value) {\r\n  return String(value ?? '')\r\n    .normalize('NFD')\r\n    .replace(/[\\u0300-\\u036f]/g, '')\r\n    .toLowerCase()\r\n    .trim()\r\n    .replace(/[^a-z0-9]+/g, '');\r\n}\r\n\r\nfunction datePartsInBogota(date) {\r\n  const parts = new Intl.DateTimeFormat('en-CA', {\r\n    timeZone: 'America/Bogota',\r\n    year: 'numeric',\r\n    month: '2-digit',\r\n    day: '2-digit',\r\n  }).formatToParts(date);\r\n  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));\r\n  return `${values.year}-${values.month}-${values.day}`;\r\n}\r\n\r\nfunction validDateKey(year, month, day) {\r\n  const date = new Date(Date.UTC(year, month - 1, day));\r\n  if (\r\n    date.getUTCFullYear() !== year ||\r\n    date.getUTCMonth() !== month - 1 ||\r\n    date.getUTCDate() !== day\r\n  ) {\r\n    return null;\r\n  }\r\n  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;\r\n}\r\n\r\nfunction parseDateKey(value) {\r\n  if (value instanceof Date) {\r\n    return Number.isNaN(value.getTime()) ? null : datePartsInBogota(value);\r\n  }\r\n  if (value === null || value === undefined || value === '') return null;\r\n\r\n  const text = String(value).trim();\r\n  const iso = text.match(/^(\\d{4})-(\\d{2})-(\\d{2})(.*)$/);\r\n  if (iso) {\r\n    const [, yearText, monthText, dayText, suffix] = iso;\r\n    const key = validDateKey(Number(yearText), Number(monthText), Number(dayText));\r\n    if (!key) return null;\r\n    if (!suffix) return key;\r\n    if (/^\\s*T/i.test(suffix) || /^\\s+\\d{2}:\\d{2}/.test(suffix)) {\r\n      const timestamp = new Date(text);\r\n      if (Number.isNaN(timestamp.getTime())) return null;\r\n      return /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(text)\r\n        ? datePartsInBogota(timestamp)\r\n        : key;\r\n    }\r\n    return null;\r\n  }\r\n\r\n  const localDate = text.match(/^(\\d{1,2})\\/(\\d{1,2})\\/(\\d{4})$/);\r\n  if (!localDate) return null;\r\n  return validDateKey(Number(localDate[3]), Number(localDate[2]), Number(localDate[1]));\r\n}\r\n\r\nfunction findField(row, aliases) {\r\n  const normalizedAliases = new Set(aliases);\r\n  for (const [key, value] of Object.entries(row ?? {})) {\r\n    if (normalizedAliases.has(normalizeText(key))) return value;\r\n  }\r\n  return undefined;\r\n}\r\n\r\nfunction mondayOfWeek(dateKey) {\r\n  const [year, month, day] = dateKey.split('-').map(Number);\r\n  const date = new Date(Date.UTC(year, month - 1, day));\r\n  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));\r\n  return date.toISOString().slice(0, 10);\r\n}\r\n\r\nfunction buildReport(rows) {\r\n  const today = datePartsInBogota(new Date());\r\n  const weekStart = mondayOfWeek(today);\r\n  const weekEndDate = new Date(`${weekStart}T00:00:00.000Z`);\r\n  weekEndDate.setUTCDate(weekEndDate.getUTCDate() + 6);\r\n  const weekEnd = weekEndDate.toISOString().slice(0, 10);\r\n  const subjects = new Map();\r\n  const knownSubjects = [\r\n    { key: 'matematicas', name: 'Matemáticas', emoji: '🧮' },\r\n    { key: 'programacion', name: 'Programación', emoji: '💻' },\r\n    { key: 'quimica', name: 'Química', emoji: '🧪' },\r\n  ];\r\n\r\n  for (const row of rows) {\r\n    const dateKey = parseDateKey(findField(row, ['fecha', 'date', 'fechatutoria', 'fechasesion', 'fechasolicitud', 'scheduleddate']));\r\n    if (!dateKey || dateKey < weekStart || dateKey > weekEnd) continue;\r\n\r\n    const status = normalizeText(findField(row, ['estado', 'status']));\r\n    if (/^(cancel|anulad)/.test(status)) continue;\r\n\r\n    const rawSubject = String(findField(row, ['materia', 'asignatura', 'subject', 'nombremateria', 'course']) ?? '').trim();\r\n    const subjectName = rawSubject || 'Sin materia';\r\n    const key = normalizeText(subjectName);\r\n    const current = subjects.get(key);\r\n    subjects.set(key, {\r\n      name: current?.name ?? subjectName,\r\n      count: (current?.count ?? 0) + 1,\r\n    });\r\n  }\r\n\r\n  const orderedSubjects = [];\r\n  for (const known of knownSubjects) {\r\n    const result = subjects.get(known.key);\r\n    orderedSubjects.push({\r\n      name: known.name,\r\n      emoji: known.emoji,\r\n      count: result?.count ?? 0,\r\n    });\r\n    subjects.delete(known.key);\r\n  }\r\n\r\n  const additionalSubjects = [...subjects.values()]\r\n    .sort((left, right) => left.name.localeCompare(right.name, 'es'))\r\n    .map(({ name, count }) => ({ name, emoji: '📖', count }));\r\n  const allSubjects = [...orderedSubjects, ...additionalSubjects];\r\n  const total = allSubjects.reduce((sum, subject) => sum + subject.count, 0);\r\n  const lines = [\r\n    '📚 Resumen de Tutorías por Materia',\r\n    '',\r\n    '----------------------------',\r\n    '',\r\n    ...allSubjects.map(({ emoji, name, count }) => `${emoji} ${name}: ${count}`),\r\n    '',\r\n    `📈 TOTAL SEMANA: ${total}`,\r\n  ];\r\n\r\n  return [{\r\n    json: {\r\n      weekStart,\r\n      weekEnd,\r\n      subjects: allSubjects,\r\n      total,\r\n      mensaje_telegram: lines.join('\\n'),\r\n    },\r\n  }];\r\n}\r\n\r\nreturn buildReport($input.all().map(({ json }) => json));"
+      },
+      "id": "0ecb6898-2018-4dcf-8b5b-1e7a59e198a8",
+      "name": "Agrupar por materia y semana",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "TU_COORDINADOR_ID",
+        "text": "={{ $json.mensaje_telegram }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "5b2b062b-a5e4-4af0-87be-1bd7f462c7b1",
+      "name": "Enviar a coordinación",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        940,
+        300
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Ejecutar reporte manualmente": {
+      "main": [
+        [
+          {
+            "node": "Leer_TUTORIAS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer_TUTORIAS": {
+      "main": [
+        [
+          {
+            "node": "Agrupar por materia y semana",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agrupar por materia y semana": {
+      "main": [
+        [
+          {
+            "node": "Enviar a coordinación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "timezone": "America/Bogota",
+    "executionOrder": "v1"
+  },
+  "versionId": "ceafc78d-384a-44ce-8f6e-c460fa14b818",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

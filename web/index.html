@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="TutorBot: solicitud y coordinación de asesorías académicas con n8n, Google Sheets y Telegram.">
+    <meta name="theme-color" content="#17264d">
+    <title>TutorBot – Sistema de Asesorías Académicas</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="./css/styles.css">
+    <script type="module" src="./js/app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#contenido">Saltar al contenido</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <button class="brand" type="button" data-view-target="portal" aria-label="Ir al portal del estudiante">
+          <span class="brand-mark" aria-hidden="true">TB</span>
+          <span>
+            <strong>TutorBot</strong>
+            <small>Campus académico</small>
+          </span>
+        </button>
+        <nav class="main-nav" aria-label="Navegación principal">
+          <button class="nav-link is-active" type="button" data-view-target="portal" aria-current="page">Estudiantes</button>
+          <button class="nav-link" type="button" data-view-target="coordinacion">Coordinación</button>
+        </nav>
+      </div>
+    </header>
+
+    <main id="contenido">
+      <div id="portal" data-view="portal">
+        <section class="hero">
+          <div class="container hero-grid">
+            <div class="hero-copy">
+              <p class="eyebrow">Sistema de Asesorías Académicas</p>
+              <h1>Tu tutoría, a un mensaje de distancia.</h1>
+              <p class="hero-lead">Consulta disponibilidad real, reserva una franja o envía tu solicitud a coordinación. También puedes continuar por Telegram.</p>
+              <div class="button-row">
+                <a class="button button-gold" href="#solicitar">Solicitar tutoría</a>
+                <a class="button button-ghost" href="#arquitectura">Ver arquitectura</a>
+                <a class="button button-ghost" id="header-telegram" href="https://t.me/TU_NOMBRE_BOT" target="_blank" rel="noopener noreferrer">Abrir bot de Telegram</a>
+              </div>
+            </div>
+            <aside class="hero-note" aria-label="Cómo funciona">
+              <p class="hero-note-number">01 — 03</p>
+              <h2>Del campus a tu chat</h2>
+              <ol class="steps">
+                <li><span>1</span>Consulta materias y horarios desde Google Sheets.</li>
+                <li><span>2</span>Confirma una reserva o envía una solicitud pendiente.</li>
+                <li><span>3</span>Recibe un código y continúa en el bot de Telegram.</li>
+              </ol>
+            </aside>
+          </div>
+        </section>
+
+        <section id="arquitectura" class="section container architecture-section" aria-labelledby="arquitectura-title">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow eyebrow-dark">Arquitectura del proyecto</p>
+              <h2 id="arquitectura-title">De un mensaje a una tutoría coordinada</h2>
+            </div>
+            <p>Una automatización conversacional respaldada por datos compartidos y ejecutada localmente.</p>
+          </div>
+          <div class="architecture-grid">
+            <article class="architecture-card">
+              <span>01</span>
+              <h3>Telegram</h3>
+              <p><strong>TU_NOMBRE_BOT</strong> recibe el mensaje y presenta el flujo guiado al estudiante.</p>
+            </article>
+            <article class="architecture-card">
+              <span>02</span>
+              <h3>n8n en Docker</h3>
+              <p>El contenedor <code>tutorbot-n8n</code> ejecuta el workflow, conserva sus datos en <code>n8n_data</code> y publica webhooks por un túnel HTTPS.</p>
+            </article>
+            <article class="architecture-card">
+              <span>03</span>
+              <h3>Google Sheets</h3>
+              <p><code>TutorBot_DB</code> organiza tutores, disponibilidad, sesiones y tutorías en cuatro hojas.</p>
+            </article>
+            <article class="architecture-card">
+              <span>04</span>
+              <h3>Portal web integrado</h3>
+              <p>El portal consulta disponibilidad y registra tutorías en Google Sheets mediante un webhook autenticado de n8n.</p>
+            </article>
+          </div>
+          <aside class="demo-status" aria-label="Estado del portal">
+            <strong>Estado del portal</strong>
+            <p>Las reservas del portal se guardan en <code>TUTORIAS</code> y generan un aviso administrativo. El panel de coordinación de esta demo conserva datos de muestra; no uses sus métricas como reporte operativo.</p>
+          </aside>
+        </section>
+
+        <section class="section container" aria-labelledby="catalogo-title">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow eyebrow-dark">Oferta académica</p>
+              <h2 id="catalogo-title">Catálogo de materias</h2>
+            </div>
+            <p>Las materias y tutores activos se cargan desde <code>TutorBot_DB</code>.</p>
+          </div>
+          <div id="catalogo" class="catalog-grid"></div>
+        </section>
+
+        <section id="solicitar" class="booking-section">
+          <div class="container booking-grid">
+            <section class="panel schedule-panel" aria-labelledby="horario-title">
+              <p class="panel-kicker">Paso 1</p>
+              <h2 id="horario-title">Fecha y horario</h2>
+              <p class="muted">Los horarios se consultan en n8n y se contrastan con las tutorías ya registradas.</p>
+
+              <div class="field">
+                <label for="materia">Materia</label>
+                <select id="materia" name="materia"></select>
+              </div>
+              <div class="field">
+                <label for="fecha">Fecha de la tutoría</label>
+                <input id="fecha" name="fecha" type="date">
+              </div>
+              <div class="slots-heading">
+                <h3>Franjas libres</h3>
+                <span>Disponibilidad de Google Sheets</span>
+              </div>
+              <div id="franjas" class="slots" aria-live="polite"></div>
+              <p id="error-horario" class="field-error" role="alert"></p>
+            </section>
+
+            <section class="panel request-panel" aria-labelledby="solicitud-title">
+              <p class="panel-kicker">Paso 2</p>
+              <h2 id="solicitud-title">Solicitar tutoría</h2>
+              <p id="resumen-solicitud" class="request-summary"></p>
+
+              <form id="form-solicitud" novalidate>
+                <div class="field">
+                  <label for="modo-reserva">¿Cómo deseas continuar?</label>
+                  <select id="modo-reserva" name="modo">
+                    <option value="request">Enviar solicitud pendiente</option>
+                    <option value="confirm">Confirmar una franja disponible</option>
+                    <option value="telegram">Continuar por Telegram</option>
+                  </select>
+                </div>
+                <p id="ayuda-modalidad" class="muted">Coordinación recibirá tu solicitud y se pondrá en contacto contigo.</p>
+                <p class="muted">Tu nombre, correo y notas se envían al chat de coordinación configurado; el portal no los guarda en este navegador.</p>
+                <div id="datos-estudiante">
+                <div class="form-grid">
+                  <div class="field field-full">
+                    <label for="nombre">Nombre completo</label>
+                    <input id="nombre" name="nombre" type="text" placeholder="María Gómez" autocomplete="name" maxlength="100" aria-describedby="error-nombre">
+                    <p id="error-nombre" class="field-error"></p>
+                  </div>
+                  <div class="field">
+                    <label for="email">Correo institucional</label>
+                    <input id="email" name="email" type="email" placeholder="maria@campus.edu" autocomplete="email" maxlength="255" aria-describedby="error-email">
+                    <p id="error-email" class="field-error"></p>
+                  </div>
+                  <div class="field">
+                    <label for="telegram">Usuario de Telegram</label>
+                    <input id="telegram" name="telegram" type="text" placeholder="@usuario" autocomplete="off" maxlength="33" aria-describedby="error-telegram">
+                    <p id="error-telegram" class="field-error"></p>
+                  </div>
+                  <div class="field field-full">
+                    <label for="notas">¿Qué tema necesitas reforzar? <span>(opcional)</span></label>
+                    <textarea id="notas" name="notas" rows="4" maxlength="500" placeholder="Describe el tema o la actividad en la que necesitas apoyo."></textarea>
+                  </div>
+                </div>
+                </div>
+                <button id="enviar-solicitud" class="button button-primary" type="submit">Enviar solicitud pendiente</button>
+                <p id="estado-envio" class="form-status" role="status" aria-live="polite"></p>
+              </form>
+
+              <div id="solicitud-exitosa" class="success-card" hidden>
+                <p id="solicitud-etiqueta" class="success-label">Solicitud registrada</p>
+                <h3 id="solicitud-id"></h3>
+                <p id="solicitud-mensaje">La tutoría fue registrada en Google Sheets.</p>
+                <a id="continuar-telegram" class="button button-primary" href="https://t.me/TU_NOMBRE_BOT" target="_blank" rel="noopener noreferrer">Ver tutoría en TutorBot</a>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section class="section container status-section" aria-labelledby="estado-title">
+          <div class="status-card">
+            <p class="eyebrow eyebrow-dark">Seguimiento</p>
+            <h2 id="estado-title">Consulta el estado</h2>
+            <p class="muted">Consulta un ID de tutoría o usuario de Telegram en Google Sheets.</p>
+            <form id="form-consulta" class="search-form">
+              <label class="sr-only" for="consulta">ID de tutoría o identificador de estudiante</label>
+              <input id="consulta" type="search" placeholder="TUT-12345 o @usuario / ID Telegram">
+              <button class="button button-primary" type="submit">Consultar</button>
+            </form>
+            <div id="resultados-consulta" class="results" aria-live="polite"></div>
+            <div class="deep-link-panel">
+              <h3>Abrir una tutoría existente en Telegram</h3>
+              <p class="muted">El portal verifica el ID en la hoja <code>TUTORIAS</code> antes de abrir el deep link.</p>
+              <form id="form-deep-link" class="search-form" novalidate>
+                <label class="sr-only" for="deep-link-id">ID existente de tutoría</label>
+                <input id="deep-link-id" type="text" maxlength="64" autocomplete="off" placeholder="TUT-12345" aria-describedby="deep-link-help deep-link-status">
+                <button id="validar-deep-link" class="button button-primary" type="submit">Consultar y validar</button>
+              </form>
+              <p id="deep-link-help" class="muted">Solo se aceptan letras, números, guion y guion bajo (1–64 caracteres).</p>
+              <p id="deep-link-status" class="form-status" role="status" aria-live="polite"></p>
+              <a id="deep-link-open" class="button button-primary" href="https://t.me/TU_NOMBRE_BOT" target="_blank" rel="noopener noreferrer" hidden>Abrir en Telegram</a>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div id="coordinacion" data-view="coordinacion" hidden>
+        <section class="container dashboard-section">
+          <p class="eyebrow eyebrow-dark">Coordinación Académica</p>
+          <div class="dashboard-heading">
+            <div>
+              <h1>Panel de tutorías</h1>
+              <p class="muted">Seguimiento operativo, cobertura de tutores e integraciones.</p>
+            </div>
+            <span class="demo-pill">Datos de demostración</span>
+          </div>
+
+          <div class="metrics-grid" aria-label="Métricas principales">
+            <article class="metric-card">
+              <p>Asignación rápida (≤30 min)</p>
+              <strong id="metrica-rapida">0%</strong>
+              <span>Solicitudes asignadas</span>
+            </article>
+            <article class="metric-card">
+              <p>Total tutorías</p>
+              <strong id="metrica-total">0</strong>
+              <span>Incluye solicitudes locales</span>
+            </article>
+            <article class="metric-card">
+              <p>Tutores activos</p>
+              <strong id="metrica-tutores">0</strong>
+              <span>Según hoja TUTORES</span>
+            </article>
+            <article class="metric-card metric-alert">
+              <p>Materias críticas</p>
+              <strong id="metrica-criticas">0</strong>
+              <span id="detalle-criticas">Sin alertas</span>
+            </article>
+          </div>
+
+          <div class="tabs" role="tablist" aria-label="Secciones de coordinación">
+            <button id="tab-tutorias" class="tab is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-tutorias" data-tab="tutorias">Tutorías</button>
+            <button id="tab-tutores" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-tutores" data-tab="tutores" tabindex="-1">Tutores y disponibilidad</button>
+            <button id="tab-config" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-config" data-tab="config" tabindex="-1">Configuración n8n</button>
+          </div>
+
+          <section id="panel-tutorias" class="tab-panel" role="tabpanel" aria-labelledby="tab-tutorias">
+            <div class="table-toolbar">
+              <div id="filtros-estado" class="filter-group" aria-label="Filtrar por estado"></div>
+              <label class="search-field">
+                <span class="sr-only">Buscar tutorías</span>
+                <input id="buscar-tutorias" type="search" placeholder="Buscar estudiante, tutor, ID…">
+              </label>
+            </div>
+            <div class="table-shell">
+              <table>
+                <thead>
+                  <tr><th>ID</th><th>Solicitó</th><th>Materia</th><th>Fecha</th><th>Tutor asignado</th><th>Asignación</th><th>Estado</th></tr>
+                </thead>
+                <tbody id="tabla-tutorias"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="panel-tutores" class="tab-panel" role="tabpanel" aria-labelledby="tab-tutores" hidden>
+            <div class="sheets-grid">
+              <article class="sheet-card">
+                <div class="sheet-title"><h2>Hoja TUTORES</h2><span>Google Sheets</span></div>
+                <div class="table-shell">
+                  <table>
+                    <thead><tr><th>ID</th><th>Nombre</th><th>Telegram</th><th>Materias</th><th>Estado</th></tr></thead>
+                    <tbody id="tabla-tutores"></tbody>
+                  </table>
+                </div>
+              </article>
+              <article class="sheet-card">
+                <div class="sheet-title"><h2>Hoja DISPONIBILIDAD</h2><span>Google Sheets</span></div>
+                <div class="table-shell">
+                  <table>
+                    <thead><tr><th>Tutor</th><th>Día</th><th>Inicio</th><th>Fin</th></tr></thead>
+                    <tbody id="tabla-disponibilidad"></tbody>
+                  </table>
+                </div>
+              </article>
+            </div>
+            <article class="panel coverage-card">
+              <div class="section-heading compact">
+                <div><p class="panel-kicker">Agenda consolidada</p><h2>Cobertura semanal</h2></div>
+              </div>
+              <div class="coverage-scroll"><div id="cobertura" class="coverage-grid"></div></div>
+              <p id="materias-sin-tutor" class="coverage-note"></p>
+            </article>
+          </section>
+
+          <section id="panel-config" class="tab-panel" role="tabpanel" aria-labelledby="tab-config" hidden>
+            <div class="config-grid">
+              <form id="form-config" class="panel config-card">
+                <p class="panel-kicker">Integraciones</p>
+                <h2>Conexión con n8n y Telegram</h2>
+                <p class="muted">El portal se conecta al webhook interno de n8n desde el backend Docker; no pegues URLs ni secretos aquí.</p>
+                <div class="field">
+                  <label for="bot-username">Usuario del bot de Telegram (sin @)</label>
+                  <input id="bot-username" type="text" placeholder="TU_NOMBRE_BOT" autocomplete="off">
+                </div>
+                <p class="deep-link-preview">Deep link: <code id="deep-link-preview"></code></p>
+                <div class="button-row">
+                  <button class="button button-primary" type="submit">Guardar usuario del bot</button>
+                  <button id="probar-webhook" class="button button-secondary" type="button">Comprobar conexión</button>
+                </div>
+                <p id="estado-config" class="form-status" role="status" aria-live="polite"></p>
+              </form>
+              <section class="panel config-card" aria-labelledby="registro-title">
+                <p class="panel-kicker">Diagnóstico</p>
+                <h2 id="registro-title">Registro de envíos</h2>
+                <p class="muted">Estado de la conexión del portal con el workflow web de n8n.</p>
+                <div id="registro-webhook" class="webhook-log" aria-live="polite"><p class="empty-message">Aún no has enviado pruebas.</p></div>
+              </section>
+            </div>
+            <aside class="integration-note">
+              <strong>Importante</strong>
+              <p>Las escrituras web se autentican entre los contenedores mediante <code>N8N_WEBHOOK_AUTH_TOKEN</code>. Mantén la web en <code>localhost</code>, protege el acceso al editor n8n y no publiques el panel sin autenticación.</p>
+            </aside>
+          </section>
+        </section>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <p><strong>TutorBot</strong> · Sistema de Asesorías Académicas</p>
+        <p>n8n · Google Sheets · Telegram</p>
+      </div>
+    </footer>
+    <div id="aviso" class="toast" role="status" aria-live="polite" hidden></div>
+    <noscript><p class="noscript">Activa JavaScript para consultar horarios, enviar solicitudes y usar el panel de coordinación.</p></noscript>
+  </body>
+</html>

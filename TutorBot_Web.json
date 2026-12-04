@@ -1,0 +1,491 @@
+{
+  "name": "TutorBot Web Reservations",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tutorbot-web",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "c0a04e53-8dcb-482a-924f-833701750001",
+      "name": "Webhook Web",
+      "webhookId": "c0a04e53-8dcb-482a-924f-833701750002"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "TU_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "TUTORES"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        260,
+        -180
+      ],
+      "id": "c0a04e53-8dcb-482a-924f-833701750003",
+      "name": "Leer TUTORES (web)",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "TU_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1360072244,
+          "mode": "list",
+          "cachedResultName": "DISPONIBILIDAD"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        260,
+        0
+      ],
+      "id": "c0a04e53-8dcb-482a-924f-833701750004",
+      "name": "Leer DISPONIBILIDAD (web)",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "TU_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1224261843,
+          "mode": "list",
+          "cachedResultName": "TUTORIAS"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        260,
+        180
+      ],
+      "id": "c0a04e53-8dcb-482a-924f-833701750005",
+      "name": "Leer TUTORIAS (web)",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        540,
+        0
+      ],
+      "id": "c0a04e53-8dcb-482a-924f-833701750006",
+      "name": "Combinar lecturas web"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const body = $('Webhook Web').first().json.body || {};\nconst rows = $input.all().map(item => item.json || {});\nconst tutors = rows.filter(row => row.id_tutor !== undefined && String(row.id_tutor).trim() !== '');\nconst availability = rows.filter(row => row.id_dispo !== undefined && String(row.id_dispo).trim() !== '');\nconst tutorias = rows.filter(row => row.id_tutoria !== undefined && String(row.id_tutoria).trim() !== '');\nconst normalize = value => String(value ?? '').trim().normalize('NFD').split('').filter(char => char.charCodeAt(0) < 768 || char.charCodeAt(0) > 879).join('').toLowerCase();\nconst active = tutor => ['', 'activo', 'active', 'si', 'sí', 'true', '1'].includes(normalize(tutor.estado));\nconst subjectList = tutor => {\n  let value = String(tutor.especialidad_materias ?? tutor.materias ?? tutor.materia ?? '');\n  for (const delimiter of [';', '|', '/', String.fromCharCode(10)]) value = value.replaceAll(delimiter, ',');\n  return value.split(',').map(part => part.trim()).filter(Boolean);\n};\nconst activeTutors = tutors.filter(active).map(tutor => ({ id: String(tutor.id_tutor).trim(), nombre: String(tutor.nombre ?? '').trim(), materias: subjectList(tutor), telegram: String(tutor.telegram ?? '').trim() }));\nconst subjectMap = new Map();\nfor (const tutor of activeTutors) {\n  for (const name of tutor.materias) {\n    const key = normalize(name);\n    if (!key) continue;\n    if (!subjectMap.has(key)) subjectMap.set(key, { nombre: name, area: 'Tutorías', tutores: [] });\n    const subject = subjectMap.get(key);\n    if (!subject.tutores.includes(tutor.nombre)) subject.tutores.push(tutor.nombre);\n  }\n}\nconst subjects = [...subjectMap.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));\nconst todayParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());\nconst today = `${todayParts.find(part => part.type === 'year').value}-${todayParts.find(part => part.type === 'month').value}-${todayParts.find(part => part.type === 'day').value}`;\nconst validDate = value => {\n  if (typeof value !== 'string') return false;\n  const parts = value.split('-').map(Number);\n  if (parts.length !== 3 || parts.some(Number.isNaN)) return false;\n  const date = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));\n  return date.toISOString().slice(0, 10) === value;\n};\nconst dayNames = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];\nconst dayNumber = value => {\n  const text = normalize(value);\n  const numeric = Number(text);\n  if (text !== '' && Number.isInteger(numeric) && numeric >= 0 && numeric <= 6) return numeric;\n  return dayNames.findIndex(name => text.startsWith(name));\n};\nconst parseTime = value => {\n  if (typeof value === 'number' && Number.isFinite(value)) return value >= 0 && value < 1 ? Math.round(value * 1440) : Math.round(value * 60);\n  const parts = String(value ?? '').trim().toLowerCase().replaceAll('.', '').split(' ').filter(Boolean);\n  const time = (parts[0] || '').split(':').map(Number);\n  if (time.length < 2 || time.some(Number.isNaN)) return null;\n  let hour = time[0];\n  const minute = time[1];\n  const suffix = parts[1] || '';\n  if (suffix === 'pm' && hour < 12) hour += 12;\n  if (suffix === 'am' && hour === 12) hour = 0;\n  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;\n  return hour * 60 + minute;\n};\nconst formatTime = minutes => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;\nconst reservationState = value => normalize(value);\nconst overlaps = (reservation, tutorId, date, start, end) => {\n  if (String(reservation.id_tutor ?? '').trim() !== tutorId || String(reservation.fecha ?? '').trim() !== date) return false;\n  const status = reservationState(reservation.estado);\n  if (['cancelada', 'cancelado', 'finalizada', 'finalizado'].includes(status)) return false;\n  const timeText = String(reservation.hora ?? '');\n  const times = (timeText.match(/[0-9]{1,2}:[0-9]{2}/g) || []).map(parseTime).filter(value => value !== null);\n  const bookedStart = times[0];\n  const bookedEnd = times[1] ?? (bookedStart === undefined ? undefined : bookedStart + 60);\n  return bookedStart !== undefined && bookedEnd !== undefined && start < bookedEnd && end > bookedStart;\n};\nconst isFree = value => {\n  const status = normalize(value);\n  return status === '' || status === 'libre' || status === 'disponible';\n};\nconst buildSlots = (subjectName, date) => {\n  const dateDay = new Date(`${date}T12:00:00Z`).getUTCDay();\n  const allowedTutors = new Set(activeTutors.filter(tutor => tutor.materias.some(name => normalize(name) === normalize(subjectName))).map(tutor => tutor.id));\n  const slots = [];\n  for (const row of availability) {\n    const tutorId = String(row.id_tutor ?? '').trim();\n    if (!allowedTutors.has(tutorId) || !isFree(row.estado ?? row['estado ']) || dayNumber(row.dia_semana) !== dateDay) continue;\n    const start = parseTime(row.hora_inicio);\n    const finish = parseTime(row.hora_fin);\n    const tutor = activeTutors.find(item => item.id === tutorId);\n    if (start === null || finish === null || finish <= start || !tutor) continue;\n    for (let minute = start; minute + 60 <= finish; minute += 60) {\n      if (tutorias.some(rowTutoria => overlaps(rowTutoria, tutorId, date, minute, minute + 60))) continue;\n      slots.push({ slotId: `${String(row.id_dispo).trim()}|${minute}`, idDispo: String(row.id_dispo).trim(), idTutor: tutorId, tutor: tutor.nombre, hora: formatTime(minute) });\n    }\n  }\n  return slots.sort((a, b) => a.hora.localeCompare(b.hora) || a.tutor.localeCompare(b.tutor, 'es'));\n};\nconst error = (httpStatus, message) => [{ json: { ok: false, httpStatus, message, shouldWrite: false } }];\nif (body.action === 'catalog') return [{ json: { ok: true, httpStatus: 200, subjects, tutors: activeTutors, shouldWrite: false } }];\nif (body.action === 'availability') {\n  if (!validDate(body.fecha) || body.fecha < today) return error(400, 'La fecha debe ser válida y hoy o posterior.');\n  if (!subjects.some(subject => normalize(subject.nombre) === normalize(body.materia))) return error(400, 'La materia no está disponible en el catálogo de tutores.');\n  return [{ json: { ok: true, httpStatus: 200, slots: buildSlots(body.materia, body.fecha), shouldWrite: false } }];\n}\nif (body.action === 'lookup') {\n  const query = normalize(body.query).replace(/^@/, '');\n  const found = tutorias.filter(row => normalize(row.id_tutoria) === query || normalize(row.id_estudiante).replace(/^@/, '') === query);\n  const safeRows = found.map(row => ({ id_tutoria: row.id_tutoria, id_estudiante: row.id_estudiante, id_tutor: row.id_tutor, materia: row.materia, fecha: row.fecha, hora: row.hora, estado: row.estado }));\n  return [{ json: { ok: true, httpStatus: 200, tutorias: safeRows, shouldWrite: false } }];\n}\nif (body.action !== 'book') return error(400, 'La acción solicitada no es válida.');\nif (!['confirm', 'request'].includes(body.mode)) return error(400, 'La modalidad de reserva no es válida.');\nif (typeof body.studentName !== 'string' || body.studentName.trim().length < 2 || body.studentName.length > 100) return error(400, 'El nombre del estudiante no es válido.');\nif (typeof body.email !== 'string' || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(body.email) || body.email.length > 255) return error(400, 'El correo del estudiante no es válido.');\nif (typeof body.telegram !== 'string' || !/^@?[A-Za-z0-9_]{5,32}$/.test(body.telegram)) return error(400, 'El usuario de Telegram no es válido.');\nif (typeof body.notes === 'string' && body.notes.length > 500) return error(400, 'Las notas no pueden superar 500 caracteres.');\nif (!/^-?\\d{5,20}$/.test(String(body.adminChatId ?? ''))) return error(503, 'El chat administrativo no está configurado.');\nif (!validDate(body.fecha) || body.fecha < today) return error(400, 'La fecha debe ser válida y hoy o posterior.');\nconst selectedSubject = subjects.find(subject => normalize(subject.nombre) === normalize(body.materia));\nif (!selectedSubject) return error(400, 'La materia ya no está disponible. Actualiza el catálogo e inténtalo de nuevo.');\nlet selectedSlot = null;\nif (body.slotId) selectedSlot = buildSlots(selectedSubject.nombre, body.fecha).find(slot => slot.slotId === body.slotId) || null;\nif (body.mode === 'confirm' && !selectedSlot) return error(409, 'La franja ya no está disponible. Consulta horarios actualizados.');\nif (body.mode === 'request' && body.slotId && !selectedSlot) return error(409, 'La franja preferida acaba de ocuparse. Actualiza horarios o envía la solicitud sin franja.');\nconst telegram = body.telegram.trim().startsWith('@') ? body.telegram.trim() : `@${body.telegram.trim()}`;\nconst id = `TUT-W${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;\nconst state = body.mode === 'confirm' ? 'Asignada' : 'Solicitada';\nconst tutorId = body.mode === 'confirm' ? selectedSlot.idTutor : '';\nconst time = selectedSlot ? selectedSlot.hora : 'Por definir';\nconst tutorName = selectedSlot ? selectedSlot.tutor : 'Pendiente de asignación';\nconst tutoria = { id_tutoria: id, id_estudiante: telegram, id_tutor: tutorId, materia: selectedSubject.nombre, fecha: body.fecha, hora: time, estado: state };\nconst modeLabel = body.mode === 'confirm' ? 'Reserva confirmada' : 'Solicitud pendiente';\nconst notes = String(body.notes ?? '').trim();\nconst adminMessage = [`TutorBot · ${modeLabel}`, `ID: ${id}`, `Estudiante: ${body.studentName.trim()}`, `Correo: ${body.email.trim()}`, `Telegram: ${telegram}`, `Materia: ${selectedSubject.nombre}`, `Fecha: ${body.fecha}`, `Hora: ${time}`, `Tutor: ${tutorName}`, notes ? `Notas: ${notes}` : ''].filter(Boolean).join('\\n');\nreturn [{ json: { ok: true, shouldWrite: true, httpStatus: body.mode === 'confirm' ? 201 : 202, message: modeLabel, tutoria, adminChatId: String(body.adminChatId), adminMessage } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        0
+      ],
+      "id": "c0a04e53-8dcb-482a-924f-833701750007",
+      "name": "Procesar solicitud web"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "c0a04e53-8dcb-482a-924f-833701750008",
+              "leftValue": "={{ $json.shouldWrite }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1060,
+        0
+      ],
+      "id": "c0a04e53-8dcb-482a-924f-833701750009",
+      "name": "¿Registrar tutoría?"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "TU_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1224261843,
+          "mode": "list",
+          "cachedResultName": "TUTORIAS"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id_tutoria": "={{ $json.tutoria.id_tutoria }}",
+            "id_estudiante": "={{ $json.tutoria.id_estudiante }}",
+            "id_tutor": "={{ $json.tutoria.id_tutor }}",
+            "materia": "={{ $json.tutoria.materia }}",
+            "fecha": "={{ $json.tutoria.fecha }}",
+            "hora": "={{ $json.tutoria.hora }}",
+            "estado": "={{ $json.tutoria.estado }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "id_tutoria",
+              "displayName": "id_tutoria",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "id_estudiante",
+              "displayName": "id_estudiante",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "id_tutor",
+              "displayName": "id_tutor",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "materia",
+              "displayName": "materia",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "fecha",
+              "displayName": "fecha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "hora",
+              "displayName": "hora",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "estado",
+              "displayName": "estado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1320,
+        -120
+      ],
+      "id": "c0a04e53-8dcb-482a-924f-833701750010",
+      "name": "Guardar tutoría web"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Procesar solicitud web').first().json.adminChatId }}",
+        "text": "={{ $('Procesar solicitud web').first().json.adminMessage }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1580,
+        -120
+      ],
+      "id": "c0a04e53-8dcb-482a-924f-833701750011",
+      "name": "Avisar al chat administrativo",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const request = $('Procesar solicitud web').first().json;\nconst notification = $input.first()?.json || {};\nconst adminNotified = !notification.error;\nreturn [{ json: { ok: true, httpStatus: request.httpStatus, message: request.message, tutoria: request.tutoria, adminNotified, notificationWarning: adminNotified ? '' : 'La tutoría se guardó, pero Telegram no pudo enviar el aviso administrativo.' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1840,
+        -120
+      ],
+      "id": "c0a04e53-8dcb-482a-924f-833701750012",
+      "name": "Preparar respuesta de reserva"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ $json.httpStatus }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2100,
+        -120
+      ],
+      "id": "c0a04e53-8dcb-482a-924f-833701750013",
+      "name": "Responder reserva web"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ $json.httpStatus }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1320,
+        160
+      ],
+      "id": "c0a04e53-8dcb-482a-924f-833701750014",
+      "name": "Responder consulta web"
+    },
+    {
+      "parameters": {
+        "content": "### Portal web (API autenticada)\n1. El contenedor web consulta este webhook por la red privada de Compose.\n2. El flujo lee TUTORES, DISPONIBILIDAD y TUTORIAS.\n3. La disponibilidad se valida de nuevo antes de registrar.\n4. Las reservas se escriben en TUTORIAS y se notifican al chat administrativo.\n\nConfigura Header Auth con el encabezado `X-TutorBot-API-Token` y el mismo valor local de `N8N_WEBHOOK_AUTH_TOKEN`. Asigna las credenciales de Sheets y Telegram antes de activar.",
+        "height": 250,
+        "width": 350
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -420
+      ],
+      "id": "c0a04e53-8dcb-482a-924f-833701750015",
+      "name": "Notas de integración web"
+    }
+  ],
+  "connections": {
+    "Webhook Web": {
+      "main": [
+        [
+          {
+            "node": "Leer TUTORES (web)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Leer DISPONIBILIDAD (web)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Leer TUTORIAS (web)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer TUTORES (web)": {
+      "main": [
+        [
+          {
+            "node": "Combinar lecturas web",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer DISPONIBILIDAD (web)": {
+      "main": [
+        [
+          {
+            "node": "Combinar lecturas web",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Leer TUTORIAS (web)": {
+      "main": [
+        [
+          {
+            "node": "Combinar lecturas web",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Combinar lecturas web": {
+      "main": [
+        [
+          {
+            "node": "Procesar solicitud web",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Procesar solicitud web": {
+      "main": [
+        [
+          {
+            "node": "¿Registrar tutoría?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Registrar tutoría?": {
+      "main": [
+        [
+          {
+            "node": "Guardar tutoría web",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder consulta web",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar tutoría web": {
+      "main": [
+        [
+          {
+            "node": "Avisar al chat administrativo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar al chat administrativo": {
+      "main": [
+        [
+          {
+            "node": "Preparar respuesta de reserva",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar respuesta de reserva": {
+      "main": [
+        [
+          {
+            "node": "Responder reserva web",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "c0a04e53-8dcb-482a-924f-833701750016",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "id": "tutorbot-web-reservations",
+  "tags": []
+}

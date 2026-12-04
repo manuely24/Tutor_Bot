@@ -1,0 +1,861 @@
+{
+  "name": "TutorBot",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        0,
+        80
+      ],
+      "id": "462dbffb-ed99-421a-98ae-76ee10abd9f3",
+      "name": "Telegram Trigger",
+      "webhookId": "73dc8934-28e6-4a63-ad1d-790ba7b02337"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "TU_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "TUTORES"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        300,
+        -300
+      ],
+      "id": "da7e315e-0d52-4429-ae03-d5056f51c28b",
+      "name": "Leer_TUTORES"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "TU_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1360072244,
+          "mode": "list",
+          "cachedResultName": "DISPONIBILIDAD"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        300,
+        100
+      ],
+      "id": "f85c778c-4bc7-48c8-bb61-be6bc51cf609",
+      "name": "Leer_DISPONIBILIDAD"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "TU_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1973331802,
+          "mode": "list",
+          "cachedResultName": "SESSIONS"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        300,
+        -100
+      ],
+      "id": "b01b120a-2bd9-4705-9c1b-3955d2878112",
+      "name": "Leer_SESSIONS"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nlet chatId = '';\nlet telegramUser = '';\nlet telegramUserIdentified = false;\nlet texto = '';\n\nconst sesiones = [];\nconst tutores = [];\nconst disponibilidades = [];\nconst tutorias = [];\n\nfor (const item of items) {\n  const j = item.json || {};\n\n  // 1. Mensaje entrante de Telegram\n  const msg = j.message || j.edited_message || j.callback_query?.message || null;\n  const chatObj = msg?.chat || j.chat || null;\n  const fromObj = msg?.from || j.from || j.callback_query?.from || null;\n  const textoPosible = msg?.text ?? j.text ?? j.callback_query?.data ?? null;\n\n  if (chatObj && chatObj.id !== undefined && chatObj.id !== '') {\n    chatId = chatObj.id;\n  } else if (j.chatId !== undefined && j.chatId !== '') {\n    chatId = j.chatId;\n  } else if (j.chat_id !== undefined && j.chat_id !== '') {\n    chatId = j.chat_id;\n  }\n\n  if (fromObj && fromObj.id !== undefined && fromObj.id !== '') {\n    telegramUser = String(fromObj.id);\n    telegramUserIdentified = true;\n  }\n\n  if (textoPosible !== null && textoPosible !== undefined) {\n    texto = String(textoPosible).trim();\n  }\n\n  // 2. Filas de SESSIONS\n  if (j.paso_actual !== undefined && j.datos_parciales !== undefined) {\n    sesiones.push(j);\n  }\n\n  // 3. Filas de TUTORES\n  if (\n    j.id_tutor !== undefined &&\n    (j.especialidad_materias !== undefined ||\n      j.materias !== undefined ||\n      j.materia !== undefined ||\n      j.nombre !== undefined)\n  ) {\n    tutores.push(j);\n  }\n\n  // 4. Filas de DISPONIBILIDAD\n  if (\n    j.id_dispo !== undefined ||\n    j.dia_semana !== undefined ||\n    j.hora_inicio !== undefined\n  ) {\n    disponibilidades.push(j);\n  }\n\n  // 5. Filas de TUTORIAS (si existen en la entrada)\n  if (j.id_tutoria !== undefined) {\n    tutorias.push(j);\n  }\n}\n\n// Respaldo directo desde Telegram Trigger si chatId sigue vacío\nif (chatId === '' || chatId === undefined) {\n  try {\n    const tgItems = $('Telegram Trigger').all();\n    for (const t of tgItems) {\n      const tj = t.json || {};\n      const idDetectado =\n        tj.message?.chat?.id ??\n        tj.chat?.id ??\n        tj.callback_query?.message?.chat?.id ??\n        tj.chatId ??\n        tj.chat_id ??\n        '';\n      if (idDetectado !== '') {\n        chatId = idDetectado;\n        if (!telegramUserIdentified) {\n          const userIdDetectado =\n            tj.message?.from?.id ?? tj.from?.id ?? tj.callback_query?.from?.id ?? null;\n          if (userIdDetectado !== null && userIdDetectado !== undefined && userIdDetectado !== '') {\n            telegramUser = String(userIdDetectado);\n            telegramUserIdentified = true;\n          } else if (!telegramUser) {\n            telegramUser = String(idDetectado);\n          }\n        }\n        if (!texto) {\n          texto = String(tj.message?.text ?? tj.text ?? tj.callback_query?.data ?? '').trim();\n        }\n        break;\n      }\n    }\n  } catch (e) {\n    // Sin datos directos de Telegram Trigger en este contexto\n  }\n}\n\nif (!telegramUser && chatId !== '') {\n  telegramUser = String(chatId);\n}\n\n// Tomar la última sesión registrada para este telegram_user\nconst sesionesUsuario = sesiones.filter(\n  (s) => String(s.telegram_user || '').trim() === String(telegramUser).trim()\n);\nconst sesionPrevia =\n  sesionesUsuario.length > 0 ? sesionesUsuario[sesionesUsuario.length - 1] : null;\n\nconst MINUTOS_INACTIVIDAD = 15;\nconst ahoraMs = Date.now();\n\nconst materias = ['Programación', 'Bases de Datos', 'Matemáticas', 'Lógica'];\nconst opcionSalirNumero = materias.length + 1; // 5\nconst opcionCancelarNumero = materias.length + 2; // 6\nconst opcionCoordinacionNumero = materias.length + 3; // 7\nconst menuMaterias = [\n  ...materias.map((m, idx) => `${idx + 1}. ${m}`),\n  `${opcionSalirNumero}. Salir`,\n  `${opcionCancelarNumero}. Cancelar tutoría`,\n  `${opcionCoordinacionNumero}. Coordinación`,\n].join('\\n');\n\nfunction normalizar(str) {\n  return String(str || '')\n    .normalize('NFD')\n    .replace(/[\\u0300-\\u036f]/g, '')\n    .toLowerCase()\n    .replace(/\\s+/g, ' ')\n    .trim();\n}\n\nconst COORDINADOR_TELEGRAM_USER = 'TU_COORDINADOR_ID';\r\n\r\nfunction esCoordinadorAutorizado() {\r\n  return (\r\n    telegramUserIdentified &&\r\n    /^\\d+$/.test(COORDINADOR_TELEGRAM_USER) &&\r\n    String(telegramUser).trim() === COORDINADOR_TELEGRAM_USER\r\n  );\r\n}\r\n\r\nfunction esOpcionCoordinacion(entrada) {\r\n  const entradaNorm = normalizar(entrada);\r\n  return entradaNorm === String(opcionCoordinacionNumero) || entradaNorm === 'coordinacion';\r\n}\r\n\r\nfunction responderMenuCoordinacion(entrada, autorizado, filasTutorias, ahora) {\r\n  const base = { datos: { ultima_actividad_ms: ahora } };\r\n  if (!autorizado) {\r\n    return {\r\n      ...base,\r\n      paso: 'ELEGIR_MATERIA',\r\n      pantalla: 'SOLICITAR_TUTORIA',\r\n      mensaje: '⛔ Acceso denegado. Esta opción es exclusiva de coordinación.',\r\n    };\r\n  }\r\n\r\n  const entradaNorm = normalizar(entrada);\r\n  if (['abrir', String(opcionCoordinacionNumero), 'coordinacion'].includes(entradaNorm)) {\r\n    return {\r\n      ...base,\r\n      paso: 'MENU_COORDINACION',\r\n      pantalla: 'COORDINACION',\r\n      mensaje:\r\n        `🛠️ *Coordinación*\\n\\n` +\r\n        `1. Reporte de tutorías por materia\\n` +\r\n        `2. Volver al menú principal`,\r\n    };\r\n  }\r\n\r\n  if (['1', 'reporte', 'reporte tutorias', 'reporte tutorias por materia'].includes(entradaNorm)) {\r\n    return {\r\n      ...base,\r\n      paso: 'MENU_COORDINACION',\r\n      pantalla: 'COORDINACION',\r\n      mensaje: buildReport(filasTutorias)[0].json.mensaje_telegram,\r\n    };\r\n  }\r\n\r\n  if (['2', 'volver', 'menu principal'].includes(entradaNorm)) {\r\n    return {\r\n      ...base,\r\n      paso: 'ELEGIR_MATERIA',\r\n      pantalla: 'SOLICITAR_TUTORIA',\r\n      mensaje:\r\n        `¡Hola! Soy *TutorBot*, tu asistente de asesorías académicas.\\n\\n` +\r\n        `Para *solicitar una tutoría*, elige una opción del menú:\\n` +\r\n        `${menuMaterias}`,\r\n    };\r\n  }\r\n\r\n  return {\r\n    ...base,\r\n    paso: 'MENU_COORDINACION',\r\n    pantalla: 'COORDINACION',\r\n    mensaje: `No reconocí esa opción.\\n\\n${responderMenuCoordinacion('abrir', true, [], ahora).mensaje}`,\r\n  };\r\n}\n\nconst textoNorm = normalizar(texto);\nconst comandoStart = texto.match(/^\\/start(?:@\\w+)?(?:\\s+(.+))?$/i);\nconst startPayload = comandoStart?.[1]?.trim() || '';\nconst esSaludoOMenu = Boolean(comandoStart) || ['/start', 'start', 'menu', 'hola', 'reiniciar', 'inicio'].includes(textoNorm);\nconst esSalidaConversacion = textoNorm === 'salir';\nconst esSolicitudCancelarTutoria = [\n  'cancelar tutoria',\n  'cancelar reserva',\n  'anular tutoria',\n].includes(textoNorm);\n\nlet pasoActual = 'ELEGIR_MATERIA';\nlet pantallaActual = 'SOLICITAR_TUTORIA';\nlet datosParcialesObj = {};\nlet mensajeTelegram = '';\nlet accionGuardarTutoria = false;\nlet tutoriaAGuardar = {};\nlet disponibilidadAActualizar = {\n  id_dispo: '',\n  estado: '',\n};\nlet tutoriaACancelar = {\n  id_tutoria: '',\n  estado: '',\n};\n\nfunction parsearDatos(raw) {\n  if (!raw) return {};\n  if (typeof raw === 'object') return { ...raw };\n  try {\n    return JSON.parse(raw) || {};\n  } catch (e) {\n    return {};\n  }\n}\n\nfunction esSesionExpirada(sesion) {\n  if (!sesion) return false;\n  const pasoPrevio = String(sesion.paso_actual || '').toUpperCase();\n  if (pasoPrevio === 'SALIR' || pasoPrevio === 'CERRADA') return false;\n\n  const datosPrevios = parsearDatos(sesion.datos_parciales);\n  const marcaTiempo =\n    datosPrevios.ultima_actividad_ms ||\n    Date.parse(sesion.ultima_actualizacion || sesion.updated_at || sesion.fecha_actualizacion || '');\n\n  if (!marcaTiempo || Number.isNaN(marcaTiempo)) return false;\n  const minutosTranscurridos = (ahoraMs - marcaTiempo) / (1000 * 60);\n  return minutosTranscurridos >= MINUTOS_INACTIVIDAD;\n}\n\nfunction esOpcionSalirEnMenu(entrada) {\n  const entradaNorm = normalizar(entrada);\n  return entradaNorm === String(opcionSalirNumero) || entradaNorm === 'salir';\n}\n\nfunction esOpcionCancelarEnMenu(entrada) {\n  const entradaNorm = normalizar(entrada);\n  return (\n    entradaNorm === String(opcionCancelarNumero) ||\n    esSolicitudCancelarTutoria ||\n    entradaNorm === 'cancelar'\n  );\n}\n\nfunction resolverMateria(entrada) {\n  const num = Number(entrada);\n  if (Number.isInteger(num) && num >= 1 && num <= materias.length) {\n    return materias[num - 1];\n  }\n  return materias.find((m) => normalizar(m) === normalizar(entrada)) || null;\n}\n\nfunction esFechaValida(valor) {\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(valor)) return false;\n  const [anio, mes, dia] = valor.split('-').map(Number);\n  const f = new Date(Date.UTC(anio, mes - 1, dia));\n  return f.getUTCFullYear() === anio && f.getUTCMonth() === mes - 1 && f.getUTCDate() === dia;\n}\n\nfunction obtenerDiaSemana(fechaStr) {\n  const dias = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];\n  const [anio, mes, dia] = fechaStr.split('-').map(Number);\n  const f = new Date(Date.UTC(anio, mes - 1, dia));\n  return dias[f.getUTCDay()];\n}\n\nfunction sumarDiasFecha(fechaStr, offsetDias) {\n  const [anio, mes, dia] = fechaStr.split('-').map(Number);\n  const f = new Date(Date.UTC(anio, mes - 1, dia + offsetDias));\n  const y = f.getUTCFullYear();\n  const m = String(f.getUTCMonth() + 1).padStart(2, '0');\n  const d = String(f.getUTCDate()).padStart(2, '0');\n  return `${y}-${m}-${d}`;\n}\n\nfunction obtenerTutoresMateria(materiaNombre) {\n  const materiaNorm = normalizar(materiaNombre);\n  return tutores.filter((t) => {\n    const estadoNorm = normalizar(t.estado);\n    const estadoOk = !estadoNorm || estadoNorm === 'activo';\n    const camposMateria = normalizar(\n      `${t.especialidad_materias || ''} ${t.materias || ''} ${t.materia || ''}`\n    );\n    return estadoOk && camposMateria.includes(materiaNorm);\n  });\n}\n\nfunction obtenerOpcionesLibresParaFecha(fechaStr, materiaNombre) {\n  const diaSemana = obtenerDiaSemana(fechaStr);\n  const diaNorm = normalizar(diaSemana);\n  const tutoresMateria = obtenerTutoresMateria(materiaNombre);\n  const idsTutoresNorm = tutoresMateria.map((t) => normalizar(t.id_tutor));\n\n  const opcionesLibres = disponibilidades.filter((d) => {\n    const estadoDisp = normalizar(d.estado);\n    const noOcupado =\n      !estadoDisp ||\n      estadoDisp === 'libre' ||\n      (!estadoDisp.includes('ocupad') &&\n        !estadoDisp.includes('reserv') &&\n        !estadoDisp.includes('asignad'));\n    const tutorCoincide =\n      idsTutoresNorm.length === 0 || idsTutoresNorm.includes(normalizar(d.id_tutor));\n    const diaCoincide = normalizar(d.dia_semana) === diaNorm;\n    return noOcupado && tutorCoincide && diaCoincide;\n  });\n\n  return opcionesLibres.map((op) => {\n    const tutorObj = tutoresMateria.find(\n      (t) => normalizar(t.id_tutor) === normalizar(op.id_tutor)\n    );\n    const horaInicio = op.hora_inicio || '';\n    const horaFin = op.hora_fin || '';\n    const rangoHora = horaFin ? `${horaInicio} a ${horaFin}` : horaInicio;\n    return {\n      id_dispo: op.id_dispo,\n      id_tutor: op.id_tutor,\n      nombre_tutor: tutorObj ? tutorObj.nombre : `Tutor ${op.id_tutor}`,\n      hora: rangoHora.trim(),\n      hora_inicio: horaInicio,\n      hora_fin: horaFin,\n    };\n  });\n}\n\nfunction buscarFechasCercanas(fechaBaseStr, materiaNombre, limite = 3, rangoMaxDias = 21) {\n  const sugerencias = [];\n\n  for (let delta = 1; delta <= rangoMaxDias; delta++) {\n    const candidatos = [delta, -delta];\n    for (const offset of candidatos) {\n      const fechaCandidata = sumarDiasFecha(fechaBaseStr, offset);\n      const opciones = obtenerOpcionesLibresParaFecha(fechaCandidata, materiaNombre);\n      if (opciones.length > 0) {\n        sugerencias.push({\n          fecha: fechaCandidata,\n          dia_semana: obtenerDiaSemana(fechaCandidata),\n          distancia_dias: Math.abs(offset),\n          cantidad_cupos: opciones.length,\n        });\n        if (sugerencias.length >= limite) {\n          break;\n        }\n      }\n    }\n    if (sugerencias.length >= limite) {\n      break;\n    }\n  }\n\n  return sugerencias.sort((a, b) => a.fecha.localeCompare(b.fecha));\n}\n\nfunction construirRespuestaParaFecha(fechaElegida, materiaNombre, datosBase) {\n  const diaSemana = obtenerDiaSemana(fechaElegida);\n  const opcionesMapeadas = obtenerOpcionesLibresParaFecha(fechaElegida, materiaNombre);\n\n  if (opcionesMapeadas.length === 0) {\n    const fechasCercanas = buscarFechasCercanas(fechaElegida, materiaNombre, 3, 21);\n\n    if (fechasCercanas.length > 0) {\n      const nuevosDatos = {\n        ...datosBase,\n        materia: materiaNombre,\n        fechas_sugeridas: fechasCercanas.map((f) => f.fecha),\n        ultima_actividad_ms: ahoraMs,\n      };\n\n      const listadoFechas = fechasCercanas\n        .map(\n          (f, idx) =>\n            `${idx + 1}. *${f.fecha}* (${f.dia_semana}) — ${f.cantidad_cupos} ${\n              f.cantidad_cupos === 1 ? 'opción disponible' : 'opciones disponibles'\n            }`\n        )\n        .join('\\n');\n\n      return {\n        paso: 'PEDIR_FECHA',\n        datos: nuevosDatos,\n        mensaje:\n          `No encontré disponibilidad de *${materiaNombre}* para el *${fechaElegida}* (${diaSemana}).\\n\\n` +\n          `Estas son las *fechas más cercanas* con cupos:\\n` +\n          `${listadoFechas}\\n\\n` +\n          `Responde con el *número* de la fecha sugerida (1 a ${fechasCercanas.length}), escribe otra fecha como \\`2026-11-30\\`, o escribe *salir*.`,\n      };\n    }\n\n    return {\n      paso: 'PEDIR_FECHA',\n      datos: {\n        ...datosBase,\n        materia: materiaNombre,\n        fechas_sugeridas: [],\n        ultima_actividad_ms: ahoraMs,\n      },\n      mensaje:\n        `No encontré tutores disponibles de *${materiaNombre}* para el *${fechaElegida}* (${diaSemana}) ni en fechas cercanas.\\n` +\n        `Intenta con otra fecha como en este ejemplo: \\`2026-11-30\\`, o escribe *salir* para cerrar.`,\n    };\n  }\n\n  const nuevosDatos = {\n    ...datosBase,\n    materia: materiaNombre,\n    fecha: fechaElegida,\n    opciones: opcionesMapeadas,\n    fechas_sugeridas: [],\n    ultima_actividad_ms: ahoraMs,\n  };\n\n  const listaOpciones = opcionesMapeadas\n    .map((o, idx) => `${idx + 1}. ${o.nombre_tutor} — ${o.hora}`)\n    .join('\\n');\n\n  const fraseDisponibilidad =\n    opcionesMapeadas.length === 1\n      ? `Encontré esta opción disponible para *${materiaNombre}* el *${fechaElegida}* (${diaSemana}):`\n      : `Encontré estas opciones disponibles para *${materiaNombre}* el *${fechaElegida}* (${diaSemana}):`;\n\n  const instruccionConfirmar =\n    opcionesMapeadas.length === 1\n      ? `Responde *1* para confirmar tu tutoría, o escribe *salir* para cancelar.`\n      : `Responde con el número de la opción (1 a ${opcionesMapeadas.length}) para confirmar tu tutoría, o escribe *salir* para cancelar.`;\n\n  return {\n    paso: 'CONFIRMAR_OPCION',\n    datos: nuevosDatos,\n    mensaje:\n      `${fraseDisponibilidad}\\n\\n` +\n      `${listaOpciones}\\n\\n` +\n      `${instruccionConfirmar}`,\n  };\n}\n\nfunction mensajeDespedidaSalida() {\n  return (\n    `👋 ¡Listo, cerramos por aquí!\\n\\n` +\n    `Gracias por usar *TutorBot*. Tu conversación quedó cerrada.\\n` +\n    `Cuando quieras agendar o gestionar una tutoría, escríbeme *menú* o */start*. ¡Mucho éxito en tus estudios!`\n  );\n}\n\nfunction mensajeDespedidaInactividad() {\n  return (\n    `⏳ ¡Hola de nuevo! Como pasó un buen rato sin novedades, cerré la conversación anterior para mantener todo ordenado.\\n\\n` +\n    `¡Gracias por pasar por *TutorBot*! Si deseas solicitar una tutoría ahora, escribe *menú* o */start*.`\n  );\n}\n\nfunction normalizeText(value) {\r\n  return String(value ?? '')\r\n    .normalize('NFD')\r\n    .replace(/[\\u0300-\\u036f]/g, '')\r\n    .toLowerCase()\r\n    .trim()\r\n    .replace(/[^a-z0-9]+/g, '');\r\n}\r\n\r\nfunction datePartsInBogota(date) {\r\n  const parts = new Intl.DateTimeFormat('en-CA', {\r\n    timeZone: 'America/Bogota',\r\n    year: 'numeric',\r\n    month: '2-digit',\r\n    day: '2-digit',\r\n  }).formatToParts(date);\r\n  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));\r\n  return `${values.year}-${values.month}-${values.day}`;\r\n}\r\n\r\nfunction validDateKey(year, month, day) {\r\n  const date = new Date(Date.UTC(year, month - 1, day));\r\n  if (\r\n    date.getUTCFullYear() !== year ||\r\n    date.getUTCMonth() !== month - 1 ||\r\n    date.getUTCDate() !== day\r\n  ) {\r\n    return null;\r\n  }\r\n  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;\r\n}\r\n\r\nfunction parseDateKey(value) {\r\n  if (value instanceof Date) {\r\n    return Number.isNaN(value.getTime()) ? null : datePartsInBogota(value);\r\n  }\r\n  if (value === null || value === undefined || value === '') return null;\r\n\r\n  const text = String(value).trim();\r\n  const iso = text.match(/^(\\d{4})-(\\d{2})-(\\d{2})(.*)$/);\r\n  if (iso) {\r\n    const [, yearText, monthText, dayText, suffix] = iso;\r\n    const key = validDateKey(Number(yearText), Number(monthText), Number(dayText));\r\n    if (!key) return null;\r\n    if (!suffix) return key;\r\n    if (/^\\s*T/i.test(suffix) || /^\\s+\\d{2}:\\d{2}/.test(suffix)) {\r\n      const timestamp = new Date(text);\r\n      if (Number.isNaN(timestamp.getTime())) return null;\r\n      return /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(text)\r\n        ? datePartsInBogota(timestamp)\r\n        : key;\r\n    }\r\n    return null;\r\n  }\r\n\r\n  const localDate = text.match(/^(\\d{1,2})\\/(\\d{1,2})\\/(\\d{4})$/);\r\n  if (!localDate) return null;\r\n  return validDateKey(Number(localDate[3]), Number(localDate[2]), Number(localDate[1]));\r\n}\r\n\r\nfunction findField(row, aliases) {\r\n  const normalizedAliases = new Set(aliases);\r\n  for (const [key, value] of Object.entries(row ?? {})) {\r\n    if (normalizedAliases.has(normalizeText(key))) return value;\r\n  }\r\n  return undefined;\r\n}\r\n\r\nfunction mondayOfWeek(dateKey) {\r\n  const [year, month, day] = dateKey.split('-').map(Number);\r\n  const date = new Date(Date.UTC(year, month - 1, day));\r\n  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));\r\n  return date.toISOString().slice(0, 10);\r\n}\r\n\r\nfunction buildReport(rows) {\r\n  const today = datePartsInBogota(new Date());\r\n  const weekStart = mondayOfWeek(today);\r\n  const weekEndDate = new Date(`${weekStart}T00:00:00.000Z`);\r\n  weekEndDate.setUTCDate(weekEndDate.getUTCDate() + 6);\r\n  const weekEnd = weekEndDate.toISOString().slice(0, 10);\r\n  const subjects = new Map();\r\n  const knownSubjects = [\r\n    { key: 'matematicas', name: 'Matemáticas', emoji: '🧮' },\r\n    { key: 'programacion', name: 'Programación', emoji: '💻' },\r\n    { key: 'quimica', name: 'Química', emoji: '🧪' },\r\n  ];\r\n\r\n  for (const row of rows) {\r\n    const dateKey = parseDateKey(findField(row, ['fecha', 'date', 'fechatutoria', 'fechasesion', 'fechasolicitud', 'scheduleddate']));\r\n    if (!dateKey || dateKey < weekStart || dateKey > weekEnd) continue;\r\n\r\n    const status = normalizeText(findField(row, ['estado', 'status']));\r\n    if (/^(cancel|anulad)/.test(status)) continue;\r\n\r\n    const rawSubject = String(findField(row, ['materia', 'asignatura', 'subject', 'nombremateria', 'course']) ?? '').trim();\r\n    const subjectName = rawSubject || 'Sin materia';\r\n    const key = normalizeText(subjectName);\r\n    const current = subjects.get(key);\r\n    subjects.set(key, {\r\n      name: current?.name ?? subjectName,\r\n      count: (current?.count ?? 0) + 1,\r\n    });\r\n  }\r\n\r\n  const orderedSubjects = [];\r\n  for (const known of knownSubjects) {\r\n    const result = subjects.get(known.key);\r\n    orderedSubjects.push({\r\n      name: known.name,\r\n      emoji: known.emoji,\r\n      count: result?.count ?? 0,\r\n    });\r\n    subjects.delete(known.key);\r\n  }\r\n\r\n  const additionalSubjects = [...subjects.values()]\r\n    .sort((left, right) => left.name.localeCompare(right.name, 'es'))\r\n    .map(({ name, count }) => ({ name, emoji: '📖', count }));\r\n  const allSubjects = [...orderedSubjects, ...additionalSubjects];\r\n  const total = allSubjects.reduce((sum, subject) => sum + subject.count, 0);\r\n  const lines = [\r\n    '📚 Resumen de Tutorías por Materia',\r\n    '',\r\n    '----------------------------',\r\n    '',\r\n    ...allSubjects.map(({ emoji, name, count }) => `${emoji} ${name}: ${count}`),\r\n    '',\r\n    `📈 TOTAL SEMANA: ${total}`,\r\n  ];\r\n\r\n  return [{\r\n    json: {\r\n      weekStart,\r\n      weekEnd,\r\n      subjects: allSubjects,\r\n      total,\r\n      mensaje_telegram: lines.join('\\n'),\r\n    },\r\n  }];\r\n}\n\nconst sesionExpirada = esSesionExpirada(sesionPrevia);\n\n// MÁQUINA DE ESTADOS\nif (startPayload) {\n  const pasosPermitidos = new Set(['ELEGIR_MATERIA', 'PEDIR_FECHA', 'CONFIRMAR_OPCION', 'CANCELAR_TUTORIA', 'CERRADA']);\n  const pasoPrevio = String(sesionPrevia?.paso_actual || '').toUpperCase();\n  pasoActual = pasosPermitidos.has(pasoPrevio) ? pasoPrevio : 'ELEGIR_MATERIA';\n  pantallaActual = sesionPrevia?.pantalla_actual || 'SOLICITAR_TUTORIA';\n  datosParcialesObj = {\n    ...parsearDatos(sesionPrevia?.datos_parciales),\n    ultima_actividad_ms: ahoraMs,\n  };\n\n  if (!/^[A-Za-z0-9_-]{1,64}$/.test(startPayload)) {\n    mensajeTelegram = 'El ID de inicio no es v\\u00e1lido. Usa de 1 a 64 caracteres alfanum\\u00e9ricos, guion (-) o guion bajo (_).';\n  } else {\n    const tutoriaEnlazada = tutorias.find(\n      (t) => String(t.id_tutoria || '').trim().toUpperCase() === startPayload.toUpperCase()\n    );\n\n    if (tutoriaEnlazada) {\n      const idTutoria = String(tutoriaEnlazada.id_tutoria || '').trim();\n      const tutorEnlazado = tutores.find(\n        (t) => String(t.id_tutor || '').trim().toUpperCase() === String(tutoriaEnlazada.id_tutor || '').trim().toUpperCase()\n      );\n      datosParcialesObj.tutoria_id_enlazada = idTutoria;\n      mensajeTelegram =\n        `Tutor\\u00eda encontrada\\n` +\n        `C\\u00f3digo: ${idTutoria}\\n` +\n        `Materia: ${String(tutoriaEnlazada.materia || 'Sin dato').trim()}\\n` +\n        `Fecha: ${String(tutoriaEnlazada.fecha || 'Sin dato').trim()}\\n` +\n        `Hora: ${String(tutoriaEnlazada.hora || tutoriaEnlazada.hora_inicio || 'Sin dato').trim()}\\n` +\n        `Tutor: ${String(tutorEnlazado?.nombre || tutoriaEnlazada.id_tutor || 'Sin asignar').trim()}\\n` +\n        `Estado: ${String(tutoriaEnlazada.estado || 'Sin estado').trim()}\\n\\n` +\n        'El ID qued\\u00f3 asociado a tu sesi\\u00f3n. Escribe /start sin par\\u00e1metro para volver al men\\u00fa.'\n    } else {\n      mensajeTelegram =\n        `No encontr\\u00e9 la tutor\\u00eda ${startPayload} en la hoja TUTORIAS. Verifica el c\\u00f3digo o env\\u00eda /start sin par\\u00e1metro para abrir el men\\u00fa.`;\n    }\n  }\n} else if (esSalidaConversacion) {\n  pasoActual = 'CERRADA';\n  datosParcialesObj = { cerrada_en: new Date(ahoraMs).toISOString() };\n  mensajeTelegram = mensajeDespedidaSalida();\n} else if (sesionExpirada && !esSaludoOMenu) {\n  pasoActual = 'CERRADA';\n  datosParcialesObj = { cerrada_por_inactividad_en: new Date(ahoraMs).toISOString() };\n  mensajeTelegram = mensajeDespedidaInactividad();\n} else if (sesionPrevia && sesionPrevia.paso_actual === 'MENU_COORDINACION' && !esSaludoOMenu) {\n  const respuesta = responderMenuCoordinacion(texto, esCoordinadorAutorizado(), tutorias, ahoraMs);\n  pasoActual = respuesta.paso;\n  pantallaActual = respuesta.pantalla;\n  datosParcialesObj = respuesta.datos;\n  mensajeTelegram = respuesta.mensaje;\n} else if (sesionPrevia && sesionPrevia.paso_actual === 'ELEGIR_MATERIA' && !esSaludoOMenu) {\n  if (esOpcionSalirEnMenu(texto)) {\n    pasoActual = 'CERRADA';\n    datosParcialesObj = { cerrada_en: new Date(ahoraMs).toISOString() };\n    mensajeTelegram = mensajeDespedidaSalida();\n  } else if (esOpcionCoordinacion(texto)) {\n    const respuesta = responderMenuCoordinacion('abrir', esCoordinadorAutorizado(), [], ahoraMs);\n    pasoActual = respuesta.paso;\n    pantallaActual = respuesta.pantalla;\n    datosParcialesObj = respuesta.datos;\n    mensajeTelegram = respuesta.mensaje;\n  } else if (esOpcionCancelarEnMenu(texto)) {\n    pasoActual = 'CANCELAR_TUTORIA';\n    datosParcialesObj = { ultima_actividad_ms: ahoraMs };\n    mensajeTelegram =\n      `🗑️ *Cancelar tutoría*\\n\\n` +\n      `Escríbeme el *código de la tutoría* que deseas cancelar (ejemplo: \\`TUT-08368\\`), o escribe *salir* para volver/cerrar.`;\n  } else {\n    const materiaElegida = resolverMateria(texto);\n    if (materiaElegida) {\n      pasoActual = 'PEDIR_FECHA';\n      datosParcialesObj = {\n        materia: materiaElegida,\n        ultima_actividad_ms: ahoraMs,\n      };\n      mensajeTelegram =\n        `Perfecto, elegiste *${materiaElegida}*.\\n\\n` +\n        `¿Para qué fecha deseas la tutoría? Escríbela como en este ejemplo: \\`2026-11-30\\`.\\n` +\n        `Si deseas salir, escribe *salir*.`;\n    } else {\n      pasoActual = 'ELEGIR_MATERIA';\n      datosParcialesObj = { ultima_actividad_ms: ahoraMs };\n      mensajeTelegram =\n        `No reconocí esa opción. Escribe el número (1 a ${opcionCoordinacionNumero}) o el nombre de la materia:\\n\\n${menuMaterias}`;\n    }\n  }\n} else if (sesionPrevia && sesionPrevia.paso_actual === 'CANCELAR_TUTORIA' && !esSaludoOMenu) {\n  const codigoIngresado = texto.toUpperCase();\n  const tutoriaEncontrada = tutorias.find(\n    (t) => String(t.id_tutoria || '').trim().toUpperCase() === codigoIngresado\n  );\n\n  if (tutoriaEncontrada) {\n    const fechaTut = String(tutoriaEncontrada.fecha || '').trim();\n    const diaTutNorm = fechaTut ? normalizar(obtenerDiaSemana(fechaTut)) : '';\n    const horaTutNorm = String(tutoriaEncontrada.hora || tutoriaEncontrada.hora_inicio || '')\n      .trim()\n      .slice(0, 5);\n\n    const cupoCoincidente = disponibilidades.find((d) => {\n      const mismoTutor = normalizar(d.id_tutor) === normalizar(tutoriaEncontrada.id_tutor);\n      const mismoDia = diaTutNorm && normalizar(d.dia_semana) === diaTutNorm;\n      const horaDispNorm = String(d.hora_inicio || '').trim().slice(0, 5);\n      const mismaHora = horaTutNorm && horaDispNorm === horaTutNorm;\n      return mismoTutor && (mismaHora || mismoDia);\n    });\n\n    tutoriaACancelar = {\n      id_tutoria: String(tutoriaEncontrada.id_tutoria).trim(),\n      estado: 'Cancelada',\n    };\n\n    if (cupoCoincidente && cupoCoincidente.id_dispo) {\n      disponibilidadAActualizar = {\n        id_dispo: cupoCoincidente.id_dispo,\n        estado: 'Libre',\n      };\n    } else if (tutoriaEncontrada.id_dispo) {\n      disponibilidadAActualizar = {\n        id_dispo: tutoriaEncontrada.id_dispo,\n        estado: 'Libre',\n      };\n    }\n\n    pasoActual = 'ELEGIR_MATERIA';\n    datosParcialesObj = { ultima_actividad_ms: ahoraMs };\n    mensajeTelegram =\n      `🗑️ *Tutoría cancelada*\\n\\n` +\n      `Se canceló la tutoría con código *${tutoriaACancelar.id_tutoria}*.\\n` +\n      `Si deseas agendar otra tutoría, escribe *menú*, o escribe *salir* para finalizar el chat.`;\n  } else {\n    pasoActual = 'ELEGIR_MATERIA';\n    datosParcialesObj = { ultima_actividad_ms: ahoraMs };\n    mensajeTelegram =\n      `No encontré una tutoría registrada con el código *${codigoIngresado}*.\\n` +\n      `Verifica el código o escribe *menú* para volver al menú principal, o *salir* para finalizar el chat.`;\n  }\n} else if (sesionPrevia && sesionPrevia.paso_actual === 'PEDIR_FECHA' && !esSaludoOMenu) {\n  datosParcialesObj = parsearDatos(sesionPrevia.datos_parciales);\n  const fechasSugeridas = Array.isArray(datosParcialesObj.fechas_sugeridas)\n    ? datosParcialesObj.fechas_sugeridas\n    : [];\n  const indiceSugerido = Number(texto) - 1;\n\n  if (\n    fechasSugeridas.length > 0 &&\n    Number.isInteger(indiceSugerido) &&\n    indiceSugerido >= 0 &&\n    indiceSugerido < fechasSugeridas.length\n  ) {\n    const fechaSeleccionada = fechasSugeridas[indiceSugerido];\n    const resultadoFecha = construirRespuestaParaFecha(\n      fechaSeleccionada,\n      datosParcialesObj.materia,\n      datosParcialesObj\n    );\n    pasoActual = resultadoFecha.paso;\n    datosParcialesObj = resultadoFecha.datos;\n    mensajeTelegram = resultadoFecha.mensaje;\n  } else if (!esFechaValida(texto)) {\n    pasoActual = 'PEDIR_FECHA';\n    datosParcialesObj.ultima_actividad_ms = ahoraMs;\n    mensajeTelegram =\n      `La fecha *\"${texto}\"* no parece válida o no existe.\\n` +\n      `Escríbela como en este ejemplo: \\`2026-11-30\\`, o escribe *salir* para cerrar.`;\n  } else {\n    const resultadoFecha = construirRespuestaParaFecha(\n      texto,\n      datosParcialesObj.materia,\n      datosParcialesObj\n    );\n    pasoActual = resultadoFecha.paso;\n    datosParcialesObj = resultadoFecha.datos;\n    mensajeTelegram = resultadoFecha.mensaje;\n  }\n} else if (sesionPrevia && sesionPrevia.paso_actual === 'CONFIRMAR_OPCION' && !esSaludoOMenu) {\n  datosParcialesObj = parsearDatos(sesionPrevia.datos_parciales);\n  const opciones = datosParcialesObj.opciones || [];\n  const indice = Number(texto) - 1;\n\n  if (Number.isInteger(indice) && indice >= 0 && indice < opciones.length) {\n    const elegida = opciones[indice];\n    accionGuardarTutoria = true;\n\n    const horaInicioTexto = elegida.hora_inicio || 'Por definir';\n    const horaFinTexto = elegida.hora_fin || 'Por definir';\n\n    tutoriaAGuardar = {\n      id_tutoria: `TUT-${Date.now().toString().slice(-5)}`,\n      id_estudiante: telegramUser,\n      id_tutor: elegida.id_tutor,\n      materia: datosParcialesObj.materia,\n      fecha: datosParcialesObj.fecha,\n      hora: horaInicioTexto,\n      hora_inicio: horaInicioTexto,\n      hora_fin: horaFinTexto,\n      estado: 'Asignada',\n    };\n\n    disponibilidadAActualizar = {\n      id_dispo: elegida.id_dispo,\n      estado: 'Ocupado',\n    };\n\n    pasoActual = 'ELEGIR_MATERIA';\n    datosParcialesObj = { ultima_actividad_ms: ahoraMs };\n\n    mensajeTelegram =\n      `✅ *¡Tutoría asignada con éxito!*\\n\\n` +\n      `• *Código:* ${tutoriaAGuardar.id_tutoria}\\n` +\n      `• *Materia:* ${tutoriaAGuardar.materia}\\n` +\n      `• *Tutor:* ${elegida.nombre_tutor}\\n` +\n      `• *Fecha:* ${tutoriaAGuardar.fecha}\\n` +\n      `• *Hora de inicio:* ${horaInicioTexto}\\n` +\n      `• *Hora final:* ${horaFinTexto}\\n` +\n      `• *Estado:* Asignada\\n\\n` +\n      `¡Qué te vaya súper bien en tu sesión! Tu reserva ya quedó registrada. Si deseas agendar otra tutoría, escribe *menú*, o escribe *salir* para finalizar el chat.`;\n  } else {\n    pasoActual = 'CONFIRMAR_OPCION';\n    datosParcialesObj.ultima_actividad_ms = ahoraMs;\n    mensajeTelegram = `Por favor responde con un número válido entre 1 y ${opciones.length}, o escribe *salir* para cancelar.`;\n  }\n} else {\n  pasoActual = 'ELEGIR_MATERIA';\n  datosParcialesObj = { ultima_actividad_ms: ahoraMs };\n  mensajeTelegram =\n    `¡Hola! Soy *TutorBot*, tu asistente de asesorías académicas.\\n\\n` +\n    `Para *solicitar una tutoría*, elige una opción del menú:\\n` +\n    `${menuMaterias}`;\n}\n\nreturn [\n  {\n    json: {\n      chatId,\n      telegram_user: telegramUser,\n      texto_recibido: texto,\n      pantalla_actual: pantallaActual,\n      paso_actual: pasoActual,\n      datos_parciales: JSON.stringify(datosParcialesObj),\n      mensaje_telegram: mensajeTelegram,\n      accion_guardar_tutoria: accionGuardarTutoria,\n      tutoria_a_guardar: tutoriaAGuardar,\n      disponibilidad_a_actualizar: disponibilidadAActualizar,\n      tutoria_a_cancelar: tutoriaACancelar,\n    },\n  },\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        80
+      ],
+      "id": "fc32d00e-b9cc-4c7e-acba-0175702595cf",
+      "name": "Cerebro_Wizard",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.mensaje_telegram }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1320,
+        -80
+      ],
+      "id": "a499180b-26a3-419f-b1f2-b6cd18c7a7d3",
+      "name": "Send a text message",
+      "webhookId": "83df9d33-4fbb-4261-a294-cca75f5296f4"
+    },
+    {
+      "parameters": {
+        "numberInputs": 4
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        620,
+        80
+      ],
+      "id": "4686ed72-7f16-421a-82f9-1ff00c483e79",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "TU_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1973331802,
+          "mode": "list",
+          "cachedResultName": "SESSIONS"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "telegram_user": "={{ $json.telegram_user }}",
+            "pantalla_actual": "={{ $json.pantalla_actual }}",
+            "paso_actual": "={{ $json.paso_actual }}",
+            "datos_parciales": "={{ $json.datos_parciales }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "telegram_user",
+              "displayName": "telegram_user",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "pantalla_actual",
+              "displayName": "pantalla_actual",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "paso_actual",
+              "displayName": "paso_actual",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "datos_parciales",
+              "displayName": "datos_parciales",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1320,
+        -360
+      ],
+      "id": "0f2b6844-d1fc-40e9-a06f-6a51df217821",
+      "name": "Guardar_SESSION"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "56dab888-0fb3-4948-8d47-82a377c7a9e2",
+              "leftValue": "={{ $json.accion_guardar_tutoria }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1320,
+        500
+      ],
+      "id": "cdddfc51-ff2b-48f4-a641-35a13a165207",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "TU_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1224261843,
+          "mode": "list",
+          "cachedResultName": "TUTORIAS"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id_tutoria": "={{ $json.tutoria_a_guardar.id_tutoria }}",
+            "id_estudiante": "={{ $json.tutoria_a_guardar.id_estudiante }}",
+            "id_tutor": "={{ $json.tutoria_a_guardar.id_tutor }}",
+            "materia": "={{ $json.tutoria_a_guardar.materia }}",
+            "fecha": "={{ $json.tutoria_a_guardar.fecha }}",
+            "hora": "={{ $json.tutoria_a_guardar.hora }}",
+            "estado": "={{ $json.tutoria_a_guardar.estado }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "id_tutoria",
+              "displayName": "id_tutoria",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "id_estudiante",
+              "displayName": "id_estudiante",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "id_tutor",
+              "displayName": "id_tutor",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "materia",
+              "displayName": "materia",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "fecha",
+              "displayName": "fecha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "hora",
+              "displayName": "hora",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "estado",
+              "displayName": "estado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1640,
+        500
+      ],
+      "id": "349b2bb0-1a86-4665-b26b-d60902a7b709",
+      "name": "Guardar_TUTORIA"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "TU_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1360072244,
+          "mode": "list",
+          "cachedResultName": "DISPONIBILIDAD"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id_dispo": "={{ $('Cerebro_Wizard').item.json.disponibilidad_a_actualizar.id_dispo }}",
+            "estado ": "={{ $('Cerebro_Wizard').item.json.disponibilidad_a_actualizar.estado }}"
+          },
+          "matchingColumns": [
+            "id_dispo"
+          ],
+          "schema": [
+            {
+              "id": "id_dispo",
+              "displayName": "id_dispo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "id_tutor",
+              "displayName": "id_tutor",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "dia_semana",
+              "displayName": "dia_semana",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "hora_inicio",
+              "displayName": "hora_inicio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "hora_fin",
+              "displayName": "hora_fin",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "estado ",
+              "displayName": "estado ",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1980,
+        340
+      ],
+      "id": "4a0858ea-ed4c-4495-92e2-39d556759634",
+      "name": "Actualizar_DISPONIBILIDAD"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "ad951614-259f-4426-aace-b11339431e7a",
+              "leftValue": "={{ $('Cerebro_Wizard').item.json.tutoria_a_cancelar.id_tutoria }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1320,
+        200
+      ],
+      "id": "ccd97dc7-dbb5-496c-9086-fdeeb90d2302",
+      "name": "IF_Cancelar"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "TU_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1224261843,
+          "mode": "list",
+          "cachedResultName": "TUTORIAS"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id_tutoria": "={{ $('Cerebro_Wizard').item.json.tutoria_a_cancelar.id_tutoria }}",
+            "estado": "={{ $('Cerebro_Wizard').item.json.tutoria_a_cancelar.estado }}"
+          },
+          "matchingColumns": [
+            "id_tutoria"
+          ],
+          "schema": [
+            {
+              "id": "id_tutoria",
+              "displayName": "id_tutoria",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "id_estudiante",
+              "displayName": "id_estudiante",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "id_tutor",
+              "displayName": "id_tutor",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "materia",
+              "displayName": "materia",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "fecha",
+              "displayName": "fecha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "hora",
+              "displayName": "hora",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "estado",
+              "displayName": "estado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1640,
+        180
+      ],
+      "id": "38d97fa2-f0e2-472c-8f7e-5adc01f7ef30",
+      "name": "Actualizar_TUTORIAS"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "TU_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1224261843,
+          "mode": "list",
+          "cachedResultName": "TUTORIAS"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        300,
+        300
+      ],
+      "id": "d0ad7ccc-0320-4180-ada5-f74938a89131",
+      "name": "Leer_TUTORIAS"
+    },
+    {
+      "parameters": {
+        "content": "### 1. Entrada y lectura de estado\n`Telegram Trigger` recibe el mensaje y activa las cuatro lecturas de `Tutor_Bot`: `TUTORES`, `DISPONIBILIDAD`, `SESSIONS` y `TUTORIAS`.",
+        "height": 130,
+        "width": 650
+      },
+      "id": "8e4ff2c7-08ab-428a-bc5b-bdffde46ae06",
+      "name": "Nota - Entrada y lectura de estado",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -600
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Combinacion y logica del Wizard\n`Merge` consolida las lecturas. `Cerebro_Wizard` decide el menu, la reserva, la cancelacion y `/start <ID_TUTORIA>`; el portal no escribe tutorias en Sheets.",
+        "height": 130,
+        "width": 650
+      },
+      "id": "cf4a324d-36b7-4e4f-ba28-5f9ba014add0",
+      "name": "Nota - Combinacion y Wizard",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        650,
+        -600
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 3. Registro de sesion y notificacion\nCada mensaje agrega el estado conversacional en `SESSIONS` y envia la respuesta de `Cerebro_Wizard` al chat de Telegram.",
+        "height": 130,
+        "width": 600
+      },
+      "id": "f696566a-69cc-4164-8736-d11e1e759bb1",
+      "name": "Nota - Sesion y notificacion",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1340,
+        -600
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 4. Persistencia: reserva y cancelacion\n`If` guarda una nueva fila en `TUTORIAS` y actualiza la disponibilidad. `IF_Cancelar` actualiza la tutor?a encontrada y libera su disponibilidad.",
+        "height": 130,
+        "width": 650
+      },
+      "id": "235435e3-f93a-4ce9-b641-1384a6e8c11e",
+      "name": "Nota - Reserva y cancelacion",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1980,
+        -600
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Leer_TUTORES",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Leer_DISPONIBILIDAD",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Leer_SESSIONS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Leer_TUTORIAS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer_TUTORES": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer_DISPONIBILIDAD": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Leer_SESSIONS": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Cerebro_Wizard": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Guardar_SESSION",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IF_Cancelar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Cerebro_Wizard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Guardar_TUTORIA",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Actualizar_DISPONIBILIDAD",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF_Cancelar": {
+      "main": [
+        [
+          {
+            "node": "Actualizar_TUTORIAS",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Actualizar_DISPONIBILIDAD",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer_TUTORIAS": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "2f3abf63-a3ec-42f8-92e3-75c273bfbbe8",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "99342d96e4853d9fd9eb76e61fe7cd8ea120e62fd269abee0d1dc9946e48d2f2"
+  },
+  "nodeGroups": [],
+  "id": "AXRfRO3bdlmdv2ig",
+  "tags": []
+}
